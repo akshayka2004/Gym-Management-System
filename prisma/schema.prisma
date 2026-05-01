@@ -1,0 +1,209 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("POSTGRES_PRISMA_URL")
+}
+
+// Users (Staff/Admin)
+model User {
+  id                    String     @id @default(cuid())
+  email                 String     @unique
+  passwordHash          String
+  name                  String
+  role                  String     @default("staff") // "admin" or "staff"
+  phone                 String?
+  isActive              Boolean    @default(true)
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  @@index([email])
+}
+
+// Members (Gym Members)
+model Member {
+  id                    String     @id @default(cuid())
+  firstName             String
+  lastName              String
+  email                 String?    @unique
+  phone                 String     @unique
+  dateOfBirth           DateTime?
+  gender                String?    // "male", "female", "other"
+  address               String?
+  city                  String?
+  joinDate              DateTime   @default(now())
+  profileImage          String?
+  emergencyContact      String?
+  emergencyPhone        String?
+  notes                 String?
+  isActive              Boolean    @default(true)
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  memberships           Membership[]
+  payments              Payment[]
+  attendanceLogs        AttendanceLog[]
+  trainerAssignments    TrainerAssignment[]
+  ptSessions            PTSession[]
+
+  @@index([phone])
+  @@index([email])
+  @@index([isActive])
+}
+
+// Membership Plans
+model MembershipPlan {
+  id                    String     @id @default(cuid())
+  name                  String     @unique
+  durationDays          Int        // 30, 90, 180, 365
+  price                 Float
+  description           String?
+  features              String[]   // JSON array of features
+  isActive              Boolean    @default(true)
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  memberships           Membership[]
+
+  @@index([isActive])
+}
+
+// Memberships (Active memberships per member)
+model Membership {
+  id                    String     @id @default(cuid())
+  memberId              String
+  member                Member     @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  planId                String
+  plan                  MembershipPlan @relation(fields: [planId], references: [id])
+  startDate             DateTime   @default(now())
+  expiryDate            DateTime
+  status                String     @default("active") // "active", "expired", "paused"
+  paymentDueDate        DateTime?
+  dueAmount             Float      @default(0)
+  notificationSent      Boolean    @default(false)
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  @@index([memberId])
+  @@index([planId])
+  @@index([status])
+  @@index([expiryDate])
+}
+
+// Payments
+model Payment {
+  id                    String     @id @default(cuid())
+  memberId              String
+  member                Member     @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  amount                Float
+  paymentMethod         String     // "cash", "upi", "card"
+  status                String     @default("completed") // "completed", "pending", "failed"
+  receiptNumber         String     @unique
+  notes                 String?
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  @@index([memberId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+// Attendance Logs
+model AttendanceLog {
+  id                    String     @id @default(cuid())
+  memberId              String
+  member                Member     @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  checkedInAt           DateTime   @default(now())
+  checkOutTime          DateTime?
+  method                String     @default("qr") // "qr", "manual"
+  notes                 String?
+  createdAt             DateTime   @default(now())
+
+  @@index([memberId])
+  @@index([checkedInAt])
+}
+
+// Trainers
+model Trainer {
+  id                    String     @id @default(cuid())
+  firstName             String
+  lastName              String
+  email                 String?    @unique
+  phone                 String     @unique
+  specialization        String?
+  hourlyRate            Float
+  bio                   String?
+  profileImage          String?
+  isActive              Boolean    @default(true)
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  assignments           TrainerAssignment[]
+  ptSessions            PTSession[]
+
+  @@index([isActive])
+}
+
+// Trainer Assignments (Trainers assigned to members)
+model TrainerAssignment {
+  id                    String     @id @default(cuid())
+  trainerId             String
+  trainer               Trainer    @relation(fields: [trainerId], references: [id], onDelete: Cascade)
+  memberId              String
+  member                Member     @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  startDate             DateTime   @default(now())
+  endDate               DateTime?
+  sessionsPerWeek       Int        @default(2)
+  status                String     @default("active") // "active", "completed"
+  notes                 String?
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  @@index([trainerId])
+  @@index([memberId])
+  @@index([status])
+}
+
+// PT Sessions
+model PTSession {
+  id                    String     @id @default(cuid())
+  trainerId             String
+  trainer               Trainer    @relation(fields: [trainerId], references: [id], onDelete: Cascade)
+  memberId              String
+  member                Member     @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  sessionDate           DateTime
+  durationMinutes       Int
+  notes                 String?
+  completed             Boolean    @default(false)
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  @@index([trainerId])
+  @@index([memberId])
+  @@index([sessionDate])
+}
+
+// Notification Logs
+model NotificationLog {
+  id                    String     @id @default(cuid())
+  memberId              String?
+  type                  String     // "membership_expiry", "payment_due", "session_reminder"
+  message               String
+  recipientPhone        String?
+  status                String     @default("sent") // "sent", "failed", "pending"
+  externalId            String?    // WhatsApp message ID or similar
+  attemptCount          Int        @default(1)
+  lastAttemptAt         DateTime   @default(now())
+  createdAt             DateTime   @default(now())
+
+  @@index([memberId])
+  @@index([type])
+  @@index([status])
+  @@index([createdAt])
+}
+
